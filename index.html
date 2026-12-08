@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>vanilla-hreflang-audit — Live Interactive Browser Demo | DopaBrain OSS</title>
+  <meta name="description" content="Zero-dependency interactive hreflang auditor catching noindex targets, 404 alternates, missing x-default, and broken reciprocity directly in your browser.">
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --line: #334155; --text: #f8fafc; --muted: #94a3b8; --accent: #a78bfa; --ok: #34d399; --err: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; padding: 24px 16px 48px; }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    header { margin-bottom: 24px; }
+    h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); margin: 0 0 8px; }
+    p.lead { color: var(--muted); margin: 0 0 14px; }
+    .nav { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.9rem; }
+    .nav a { color: var(--accent); text-decoration: none; border: 1px solid var(--line); padding: 6px 12px; border-radius: 8px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem; }
+    textarea { width: 100%; min-height: 155px; background: #0b1120; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, monospace; font-size: 0.84rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+    button { background: var(--accent); color: #1e1b4b; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 700; cursor: pointer; min-height: 44px; font-size: 0.95rem; }
+    button.sec { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
+    .badge.ok { background: rgba(52,211,153,0.16); color: var(--ok); }
+    .badge.err { background: rgba(248,113,113,0.16); color: var(--err); }
+    ul { margin: 12px 0 0; padding-left: 18px; }
+    li { margin: 6px 0; }
+    code { background: #0b1120; padding: 2px 6px; border-radius: 5px; font-size: 0.85em; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>vanilla-hreflang-audit</h1>
+      <p class="lead">Zero-dependency multi-locale HTML auditor catching <code>hreflang</code> links pointing to <code>noindex</code> or missing pages, missing <code>x-default</code>, and broken reciprocity.</p>
+      <nav class="nav" aria-label="Links">
+        <a href="https://github.com/swp1234/vanilla-hreflang-audit" target="_blank" rel="noopener">GitHub Repository (MIT)</a>
+        <a href="https://dopabrain.com/portal/tools/">DopaBrain 220 Wellness Labs →</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <label for="pagesJson">Sample Static Multi-Locale Pages JSON (<code>[{ path, html }]</code>)</label>
+      <textarea id="pagesJson">[
+  {
+    "path": "/guide-en.html",
+    "html": "<link rel=\"alternate\" hreflang=\"en\" href=\"https://example.com/guide-en.html\">\n<link rel=\"alternate\" hreflang=\"ko\" href=\"https://example.com/guide-ko.html\">"
+  },
+  {
+    "path": "/guide-ko.html",
+    "html": "<meta name=\"robots\" content=\"noindex, follow\">\n<link rel=\"alternate\" hreflang=\"ko\" href=\"https://example.com/guide-ko.html\">"
+  }
+]</textarea>
+      <div class="row">
+        <button type="button" id="auditBtn">Run Hreflang Audit</button>
+        <button type="button" class="sec" id="loadCleanBtn">Load Reciprocal Passing Build</button>
+      </div>
+    </section>
+
+    <section class="card" aria-live="polite">
+      <span id="statusBadge" class="badge">Ready</span>
+      <ul id="issueList"></ul>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+      var ORIGIN = 'https://example.com';
+
+      function runAudit() {
+        var issues = [];
+        var list = document.getElementById('issueList');
+        var badge = document.getElementById('statusBadge');
+        list.textContent = '';
+
+        var input;
+        try {
+          input = JSON.parse(document.getElementById('pagesJson').value);
+          if (!Array.isArray(input)) throw new Error('JSON must be an array of { path, html } objects.');
+        } catch (err) {
+          badge.className = 'badge err';
+          badge.textContent = 'Invalid JSON';
+          var li = document.createElement('li');
+          li.textContent = err.message;
+          list.appendChild(li);
+          return;
+        }
+
+        var pages = new Map();
+        input.forEach(function (entry) {
+          var noindex = /<meta[^>]*\bname\s*=\s*["']robots["'][^>]*noindex/i.test(entry.html || '') || /http-equiv\s*=\s*["']refresh["']/i.test(entry.html || '');
+          var alts = [];
+          var re = /<link\b[^>]*\brel\s*=\s*["']alternate["'][^>]*\bhreflang\s*=\s*["']([^"']+)["'][^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi;
+          var m;
+          while ((m = re.exec(entry.html || '')) !== null) {
+            alts.push({
+              hreflang: m[1].toLowerCase(),
+              href: m[2],
+              webPath: m[2].indexOf(ORIGIN) === 0 ? m[2].slice(ORIGIN.length).split(/[?#]/)[0] : null
+            });
+          }
+          pages.set(entry.path, { path: entry.path, noindex: noindex, alts: alts });
+        });
+
+        pages.forEach(function (page) {
+          if (page.noindex) return;
+          var hasXDefault = page.alts.some(function (a) { return a.hreflang === 'x-default'; });
+          if (!hasXDefault && page.alts.length > 0) {
+            issues.push('missing_x_default: ' + page.path + ' declares hreflang alternates without x-default.');
+          }
+          page.alts.forEach(function (alt) {
+            if (!alt.webPath) return;
+            var target = pages.get(alt.webPath);
+            if (!target) {
+              issues.push('hreflang_404: ' + page.path + ' hreflang="' + alt.hreflang + '" points to missing target ' + alt.webPath + '.');
+            } else if (target.noindex) {
+              issues.push('hreflang_noindex: ' + page.path + ' hreflang="' + alt.hreflang + '" points to noindex target ' + alt.webPath + '.');
+            } else if (alt.hreflang !== 'x-default') {
+              var returns = target.alts.some(function (tAlt) { return tAlt.hreflang !== 'x-default' && tAlt.webPath === page.path; });
+              if (!returns) {
+                issues.push('broken_reciprocity: ' + page.path + ' -> ' + target.path + ' (hreflang=' + alt.hreflang + ') has no reciprocal link back.');
+              }
+            }
+          });
+        });
+
+        if (issues.length === 0) {
+          badge.className = 'badge ok';
+          badge.textContent = 'PASS — 0 hreflang issues across ' + pages.size + ' pages';
+        } else {
+          badge.className = 'badge err';
+          badge.textContent = 'ISSUES FOUND (' + issues.length + ')';
+          issues.forEach(function (msg) {
+            var li = document.createElement('li');
+            li.textContent = msg;
+            list.appendChild(li);
+          });
+        }
+      }
+
+      document.getElementById('auditBtn').addEventListener('click', runAudit);
+      document.getElementById('loadCleanBtn').addEventListener('click', function () {
+        document.getElementById('pagesJson').value = JSON.stringify([
+          {
+            path: '/guide-en.html',
+            html: '<link rel="alternate" hreflang="en" href="https://example.com/guide-en.html">\n<link rel="alternate" hreflang="ko" href="https://example.com/guide-ko.html">\n<link rel="alternate" hreflang="x-default" href="https://example.com/guide-en.html">'
+          },
+          {
+            path: '/guide-ko.html',
+            html: '<link rel="alternate" hreflang="en" href="https://example.com/guide-en.html">\n<link rel="alternate" hreflang="ko" href="https://example.com/guide-ko.html">\n<link rel="alternate" hreflang="x-default" href="https://example.com/guide-en.html">'
+          }
+        ], null, 2);
+        runAudit();
+      });
+      runAudit();
+    })();
+  </script>
+</body>
+</html>
