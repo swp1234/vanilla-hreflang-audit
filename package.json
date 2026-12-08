@@ -1,0 +1,34 @@
+{
+  "name": "vanilla-hreflang-audit",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI & library auditing multi-locale static HTML directories for hreflang targets pointing to noindex/404 pages, missing x-default, and broken locale reciprocity.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "bin": {
+    "vanilla-hreflang-audit": "./bin/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/index.test.js"
+  },
+  "keywords": [
+    "hreflang",
+    "i18n",
+    "seo",
+    "noindex",
+    "gsc",
+    "zero-dependency"
+  ],
+  "author": "swp1234 <https://dopabrain.com/>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/swp1234/vanilla-hreflang-audit.git"
+  },
+  "homepage": "https://dopabrain.com/",
+  "engines": {
+    "node": ">=18"
+  }
+}
